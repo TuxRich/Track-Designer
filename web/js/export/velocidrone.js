@@ -52,7 +52,7 @@ export const SCENES = {
   },
 };
 
-export const SCALES = [1, 1.5, 2, 3, 4];
+export const SCALES = [1, 1.3, 2, 3, 4];
 
 // ---------------------------------------------------------------- maths ---
 
@@ -368,9 +368,10 @@ const deg = (rad) => (rad * 180) / Math.PI;
 // ------------------------------------------------------------- the file ---
 
 // Velocidrone lists imported tracks by this name; keep it to the characters
-// its own exports use.
+// its own exports use, plus "." so a scale tag like "x1.3" survives. The name
+// is also the file name, so a leading dot (a hidden file) is dropped.
 export function safeName(name) {
-  return (name || 'Track').replace(/[^a-zA-Z0-9 -]/g, '').trim().slice(0, 60) || 'Track';
+  return (name || 'Track').replace(/[^a-zA-Z0-9 .-]/g, '').replace(/^[.\s]+/, '').trim().slice(0, 60) || 'Track';
 }
 
 /** The encrypted .trk text for a converted track. */

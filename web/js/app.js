@@ -292,12 +292,28 @@ $('btn-arena').addEventListener('click', () => {
   });
 });
 
+// Screenshots are numbered per track name (Track-1.png, Track-2.png, …) so
+// repeated downloads never collide and the browser never asks to overwrite.
+// The page can't see the Downloads folder, so the count is remembered in
+// this browser instead — kept across reloads, falling back to memory when
+// storage is unavailable.
+const shotCounts = {};
+function nextShotNumber(name) {
+  const key = `screenshot-count:${name}`;
+  let n = shotCounts[name] || 0;
+  try { n = Math.max(n, parseInt(localStorage.getItem(key), 10) || 0); } catch {}
+  n += 1;
+  shotCounts[name] = n;
+  try { localStorage.setItem(key, String(n)); } catch {}
+  return n;
+}
+
 $('btn-screenshot').addEventListener('click', () => {
   const url = sceneMgr.screenshotPNG();
   const a = document.createElement('a');
   const name = ($('track-name').value.trim() || 'track') .replace(/[^\w-]+/g, '_');
   a.href = url;
-  a.download = `${name}.png`;
+  a.download = `${name}-${nextShotNumber(name)}.png`;
   a.click();
 });
 

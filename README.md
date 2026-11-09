@@ -261,7 +261,7 @@ implementation and asserts the two produce byte-identical output.
 **Sports Hall** scenery.
 
 - **Scale** — ×1 keeps real sizes, which suits Velocidrone's whoop and micro
-  quads. ×1.5 to ×4 spread the layout and grow the gates to match, up to
+  quads. ×1.3 to ×4 spread the layout and grow the gates to match, up to
   5-inch sizes. The dialog warns when the scaled track no longer fits the hall
   (about 23 × 41 m, 10.5 m ceiling) or goes through the ceiling.
 - **Placement** — the arena is centred on the basketball court and turned so
