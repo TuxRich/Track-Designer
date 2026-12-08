@@ -255,7 +255,7 @@ export class Editor {
       this.selection.map((s) =>
         this.placeGate(s.def, s.object.position.x + 0.6, s.object.position.z, {
           height: this._gateHeight(s),
-          rotY: s.object.rotation.y,
+          rotY: yawOf(s.object),
           dir: s.dir,
           prop: s.prop,
         })
@@ -280,7 +280,7 @@ export class Editor {
     const height = isTable ? o.userData.tableHeight || 0 : o.userData.height || 0;
     const x = o.position.x;
     const z = o.position.z;
-    const rotY = o.rotation.y;
+    const rotY = yawOf(o);
     const dir = entry.dir;
     const prop = entry.prop;
     const reselect = this.selected === entry;
@@ -591,8 +591,15 @@ export class Editor {
     return this.tc.translationSnap ? Math.round(h / 0.05) * 0.05 : h;
   }
 
+  // The rotate gizmo and group drags set the gate's quaternion, and three.js
+  // re-expresses a turn past ±90° about Y as x = z = 180° plus a mirrored y
+  // (a 180° turn reads as rotation.y = 0). Tracks only store rotation.y, so
+  // without this a gate turned round with the gizmo reloaded facing the old
+  // way. Rewriting it as a pure Y turn changes nothing on screen.
   _syncEntry(entry) {
-    entry.rotY = entry.object.rotation.y;
+    const o = entry.object;
+    o.rotation.set(0, yawOf(o), 0);
+    entry.rotY = o.rotation.y;
   }
 
   // Numeric edits from the properties panel.
@@ -638,7 +645,7 @@ export class Editor {
         z: round3(g.object.position.z),
         // For a table, "height" is its own height; for others, the mount offset.
         height: round3(isTable ? g.object.userData.tableHeight || 0 : g.object.userData.height || 0),
-        rotY: round3(g.object.rotation.y),
+        rotY: round3(yawOf(g.object)),
         dir: g.dir || 'forward',
         prop: !!g.prop,
       };
@@ -669,4 +676,12 @@ export class Editor {
 
 function round3(v) {
   return Math.round(v * 1000) / 1000;
+}
+
+// A gate's heading about Y, read from its quaternion so it is right however
+// three.js happens to split the rotation into Euler angles.
+const _fwd = new THREE.Vector3();
+function yawOf(object) {
+  _fwd.set(0, 0, 1).applyQuaternion(object.quaternion);
+  return Math.atan2(_fwd.x, _fwd.z);
 }
