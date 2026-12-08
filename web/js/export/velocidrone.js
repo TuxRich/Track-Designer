@@ -23,6 +23,12 @@
 // stands upright with its base on its pivot, its aperture centred on the pivot
 // and its fly-through axis along +X; the block is a base-pivot 2 m cube.
 //
+// Gate direction
+// --------------
+// Hand-built Velocidrone tracks race every neon gate against its +X: you fly
+// in on the +X side and out towards -X. So each race gate's +X points back up
+// the course, towards where you come from.
+//
 // Sizes and root transforms were measured from Velocidrone 1.16's asset
 // bundles; the Sports Hall bounds from its scene (the hall shell mesh).
 
@@ -206,12 +212,20 @@ export function convert(src, defs, { scale = 1, scene = SCENES.sportsHall } = {}
   // One face of a cube gate, as a neon square gate. Faces are named as in the
   // designer (front = -Z, left = -X, top = +Y in the cube's own frame). The
   // mirror into Unity flips the cube's local X, and a designer yaw of t is
-  // -t in Unity, as for everything else.
-  const cubeFace = (g, face, prefab, outer) => {
+  // -t in Unity, as for everything else. `facing` is where the gate's +X
+  // points: 1 for outwards (an entry face, flown inwards), -1 for inwards (an
+  // exit face, flown outwards).
+  const cubeFace = (g, face, prefab, outer, facing = 1) => {
     const [nx, ny, nz] = CUBE_NORMALS[face];
     const n = [-nx, ny, nz]; // cube-local, in Unity's handedness
-    // Turn the upright gate (fly-through +X, base on its pivot) so it faces n.
-    const qFace = ny ? rollQuat(90) : nz ? yawQuat(-90) : IDENTITY;
+    // Turn the upright gate (fly-through +X, base on its pivot) onto n's axis,
+    // then half a turn about its own up axis if +X points the wrong way. The
+    // aperture is centred on that axis, so the half turn doesn't move it.
+    let qFace = ny ? rollQuat(90) : nz ? yawQuat(-90) : IDENTITY;
+    const x = qrot(qFace, [1, 0, 0]);
+    if (Math.sign(x[0] * n[0] + x[1] * n[1] + x[2] * n[2]) !== facing) {
+      qFace = qmul(qFace, yawQuat(180));
+    }
     const h = outer / 2;
     const centre = [n[0] * h, h + n[1] * h, n[2] * h];
     const up = qrot(qFace, [0, h, 0]); // pivot to aperture centre
@@ -270,8 +284,8 @@ export function convert(src, defs, { scale = 1, scene = SCENES.sportsHall } = {}
       const prefab = NEON_SQUARE[colour];
       const [inFace, outFace] = cubePass(g.dir);
       if (race) {
-        addCourse(cubeFace(g, inFace, prefab, outer), true);
-        addCourse(cubeFace(g, outFace, prefab, outer), true);
+        addCourse(cubeFace(g, inFace, prefab, outer, 1), true);
+        addCourse(cubeFace(g, outFace, prefab, outer, -1), true);
       }
       const key = cubeKey(g);
       if (!builtCubes.has(key)) {
@@ -294,10 +308,11 @@ export function convert(src, defs, { scale = 1, scene = SCENES.sportsHall } = {}
       const prefab = (round ? NEON_CIRCLE : NEON_SQUARE)[colour];
       const spec = round ? NEON_ROUND : NEON;
       const k = (outer * scale) / spec.native;
-      // Gates fly through along +X; the designer's fly-through axis is its
-      // local Z, a quarter turn round from X.
+      // The designer's fly-through axis is its local +Z; the gate's +X has
+      // to point the other way (see "Gate direction" above), a quarter turn
+      // round the other side.
       const it = item(prefab, spec.root, toWorld(g.x, g.height || 0, g.z),
-        -deg(g.rotY) - 90, [k, k, k]);
+        -deg(g.rotY) + 90, [k, k, k]);
       addCourse(it, race);
       reach((g.height || 0) + outer);
       summary.push({
