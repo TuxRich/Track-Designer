@@ -115,6 +115,8 @@ export class UI {
     for (const id of ['prop-x', 'prop-z', 'prop-h', 'prop-rot']) {
       $(id).addEventListener('change', apply);
     }
+    $('prop-group').addEventListener('click', () => this.editor.groupSelected());
+    $('prop-ungroup').addEventListener('click', () => this.editor.ungroupSelected());
     $('prop-del').addEventListener('click', () => this.editor.deleteSelected());
     $('prop-dup').addEventListener('click', () => this.editor.duplicateSelected());
     $('prop-order').addEventListener('change', () => {
@@ -175,16 +177,24 @@ export class UI {
       panel.classList.add('hidden');
       return;
     }
+    $('prop-group').classList.toggle('hidden', !this.editor.canGroup);
+    $('prop-ungroup').classList.toggle('hidden', !this.editor.canUngroup);
+    $('prop-group-row').classList.toggle('hidden', !this.editor.canGroup && !this.editor.canUngroup);
     if (count > 1) {
       // Group selection: show a summary; Duplicate/Delete act on all of them.
       panel.classList.remove('hidden');
       $('prop-single').classList.add('hidden');
-      $('prop-title').textContent = `${count} gates selected`;
-      $('prop-hint').textContent = 'Drag to move, R to rotate the group, Esc to deselect';
+      const grouped = !!this.editor.selectedGroupId;
+      $('prop-title').textContent = grouped ? `Group of ${count} gates` : `${count} gates selected`;
+      $('prop-hint').textContent = grouped
+        ? 'Drag to move, R to rotate the group, Alt+click one gate to edit it alone'
+        : 'Drag to move, R to rotate them together, Group to keep them together';
       return;
     }
     $('prop-single').classList.remove('hidden');
-    $('prop-hint').textContent = 'G = move, R = rotate, Esc = deselect';
+    $('prop-hint').textContent = entry.groupId
+      ? 'In a group: click it without Alt to select the whole group. G = move, R = rotate'
+      : 'G = move, R = rotate, Esc = deselect';
     this._fillingProps = true;
     panel.classList.remove('hidden');
     const frame = entry.object.getObjectByName('frame');

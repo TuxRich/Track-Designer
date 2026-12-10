@@ -461,6 +461,12 @@ window.addEventListener('keydown', (e) => {
     if (!editor.readOnly) saveTrack();
     return;
   }
+  if (e.ctrlKey && e.key.toLowerCase() === 'g') {
+    e.preventDefault(); // otherwise the browser's "find next"
+    if (e.shiftKey) editor.ungroupSelected();
+    else editor.groupSelected();
+    return;
+  }
   if (e.ctrlKey && e.key.toLowerCase() === 'd') {
     e.preventDefault();
     editor.duplicateSelected();
