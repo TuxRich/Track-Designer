@@ -151,7 +151,8 @@ export class Editor {
       const hit = this.sceneMgr.pickObjects(e, this.gateObjects);
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
       if (hit) {
-        this.selectGate(this._gateGroupOf(hit.object), additive);
+        // Alt-click picks one gate out of its group, to edit it on its own.
+        this.selectGate(this._gateGroupOf(hit.object), additive, { single: e.altKey });
       } else if (!additive) {
         this.deselect(); // keep the selection when modifier-clicking empty space
       }
@@ -170,7 +171,14 @@ export class Editor {
     def,
     x,
     z,
-    { height = def.defaultHeight || 0, rotY = 0, dir = 'forward', prop = propByDefault(def), select = false } = {}
+    {
+      height = def.defaultHeight || 0,
+      rotY = 0,
+      dir = 'forward',
+      prop = propByDefault(def),
+      groupId = null,
+      select = false,
+    } = {}
   ) {
     const object = buildGate(def);
     object.position.set(x, 0, z);
@@ -178,7 +186,7 @@ export class Editor {
     if (object.getObjectByName('frame').userData.isTable) setTableHeight(object, height);
     else setGateHeight(object, height);
     this.group.add(object);
-    const entry = { typeId: def.id, def, object, rotY, dir: 'forward', prop: !!prop };
+    const entry = { typeId: def.id, def, object, rotY, dir: 'forward', prop: !!prop, groupId: groupId || null };
     this.gates.push(entry);
     this._applyDir(entry, dir);
     this._applyArrowVisibility(entry);
@@ -245,22 +253,29 @@ export class Editor {
       const i = this.gates.indexOf(entry);
       if (i >= 0) this.gates.splice(i, 1);
     }
+    this._pruneGroups();
     this._renumber();
     this.onGatesChanged();
   }
 
   duplicateSelected() {
     if (this.readOnly || !this.selection.length) return;
+    // Copies of a group form a new group of their own.
+    const newIds = new Map();
     const dups = this._batched(() =>
-      this.selection.map((s) =>
-        this.placeGate(s.def, s.object.position.x + 0.6, s.object.position.z, {
+      this.selection.map((s) => {
+        if (s.groupId && !newIds.has(s.groupId)) newIds.set(s.groupId, newGroupId());
+        return this.placeGate(s.def, s.object.position.x + 0.6, s.object.position.z, {
           height: this._gateHeight(s),
           rotY: yawOf(s.object),
           dir: s.dir,
           prop: s.prop,
-        })
-      )
+          groupId: s.groupId ? newIds.get(s.groupId) : null,
+        });
+      })
     );
+    this._pruneGroups(); // a lone gate copied out of a group isn't a group
+    this.onGatesChanged();
     // Select the new copies as a group.
     this._clearEmissive();
     this.selection = dups;
@@ -295,14 +310,14 @@ export class Editor {
     this.group.remove(o);
     disposeObject(o);
 
-    const newEntry = { typeId: newDef.id, def: newDef, object, rotY, dir: 'forward', prop };
+    const newEntry = { typeId: newDef.id, def: newDef, object, rotY, dir: 'forward', prop, groupId: entry.groupId };
     this.gates[idx] = newEntry; // same slot keeps its number/order
     this.group.add(object);
     this._applyDir(newEntry, dir);
     this._applyArrowVisibility(newEntry);
     this._renumber();
     this.onGatesChanged();
-    if (reselect) this.selectGate(object);
+    if (reselect) this.selectGate(object, false, { single: true });
     return newEntry;
   }
 
@@ -455,28 +470,86 @@ export class Editor {
 
   // ---------- selection & transform ----------
 
-  // Select `object`. With `additive` (Shift/Ctrl-click) it toggles the gate in
-  // the current selection; otherwise it becomes the sole selection.
-  selectGate(object, additive = false) {
+  // Select `object`, or its whole group if it is in one (`single` picks just
+  // the one gate). With `additive` (Shift/Ctrl-click) it toggles them in the
+  // current selection; otherwise they become the selection.
+  selectGate(object, additive = false, { single = false } = {}) {
     if (this.readOnly || !object) return;
     const entry = this.gates.find((g) => g.object === object);
     if (!entry) return;
+    const picked = single ? [entry] : this.groupMembers(entry);
     if (additive) {
-      const i = this.selection.indexOf(entry);
-      if (i >= 0) {
-        this._setEmissive(entry.object, 0x000000);
-        this.selection.splice(i, 1);
-      } else {
-        this._setEmissive(entry.object, 0x553311);
-        this.selection.push(entry);
+      // Toggle: drop them if they're all already selected, else add the rest.
+      const all = picked.every((e) => this.selection.includes(e));
+      for (const e of picked) {
+        const i = this.selection.indexOf(e);
+        if (all && i >= 0) {
+          this._setEmissive(e.object, 0x000000);
+          this.selection.splice(i, 1);
+        } else if (!all && i < 0) {
+          this._setEmissive(e.object, 0x553311);
+          this.selection.push(e);
+        }
       }
     } else {
-      if (this.selection.length === 1 && this.selection[0] === entry) return;
+      const same =
+        this.selection.length === picked.length && picked.every((e) => this.selection.includes(e));
+      if (same) return;
       this._clearEmissive();
-      this.selection = [entry];
-      this._setEmissive(entry.object, 0x553311);
+      this.selection = picked.slice();
+      for (const e of picked) this._setEmissive(e.object, 0x553311);
     }
     this._afterSelectionChange();
+  }
+
+  // ---------- groups ----------
+
+  // Every gate in `entry`'s group, in track order (just `entry` if ungrouped).
+  groupMembers(entry) {
+    return entry.groupId ? this.gates.filter((g) => g.groupId === entry.groupId) : [entry];
+  }
+
+  // The group id if the selection is exactly one whole group, else null.
+  get selectedGroupId() {
+    const id = this.selection[0]?.groupId;
+    if (!id || !this.selection.every((e) => e.groupId === id)) return null;
+    return this.gates.filter((g) => g.groupId === id).length === this.selection.length ? id : null;
+  }
+
+  // Can the selection be grouped (several gates, not already one group)?
+  get canGroup() {
+    return !this.readOnly && this.selection.length > 1 && !this.selectedGroupId;
+  }
+
+  get canUngroup() {
+    return !this.readOnly && this.selection.some((e) => e.groupId);
+  }
+
+  // Group the selected gates, so clicking any of them selects them all. Gates
+  // already in other groups move into this one.
+  groupSelected() {
+    if (!this.canGroup) return;
+    const id = newGroupId();
+    for (const e of this.selection) e.groupId = id;
+    this._pruneGroups();
+    this.onGatesChanged();
+    this.onSelectionChanged(this.selected);
+  }
+
+  // Take the selected gates out of their groups. They stay selected.
+  ungroupSelected() {
+    if (!this.canUngroup) return;
+    for (const e of this.selection) e.groupId = null;
+    this._pruneGroups();
+    this.onGatesChanged();
+    this.onSelectionChanged(this.selected);
+  }
+
+  // A group needs at least two gates; drop the id from any left on their own.
+  _pruneGroups() {
+    const counts = new Map();
+    for (const g of this.gates) if (g.groupId) counts.set(g.groupId, (counts.get(g.groupId) || 0) + 1);
+    for (const g of this.gates) if (g.groupId && counts.get(g.groupId) < 2) g.groupId = null;
   }
 
   deselect() {
@@ -648,6 +721,7 @@ export class Editor {
         rotY: round3(yawOf(g.object)),
         dir: g.dir || 'forward',
         prop: !!g.prop,
+        ...(g.groupId ? { group: g.groupId } : {}),
       };
     });
   }
@@ -668,14 +742,20 @@ export class Editor {
           rotY: g.rotY,
           dir: g.dir || (g.reversed ? 'back' : 'forward'),
           prop: g.prop !== undefined ? g.prop : propByDefault(def),
+          groupId: typeof g.group === 'string' ? g.group : null,
         });
       }
+      this._pruneGroups(); // e.g. a group member's type was skipped
     });
   }
 }
 
 function round3(v) {
   return Math.round(v * 1000) / 1000;
+}
+
+function newGroupId() {
+  return `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 // A gate's heading about Y, read from its quaternion so it is right however

@@ -41,7 +41,11 @@ Only the `gates/` folder (and a writable tracks directory) needs to ship with it
   properties panel. `Ctrl+D` duplicates, `Del` deletes. **Shift/Ctrl-click**
   adds or removes gates from a multi-selection — drag or rotate the gizmo to
   move/rotate them all as a group (rotation is around the group's centre);
-  `Ctrl+D`/`Del` act on the whole selection. Gates are numbered in
+  `Ctrl+D`/`Del` act on the whole selection. **Group** (`Ctrl+G`) keeps a
+  multi-selection together: clicking any gate in the group then selects all
+  of it, ready to move or rotate. Groups are saved with the track. `Alt`-click
+  picks one gate out of a group to edit on its own; **Ungroup**
+  (`Ctrl+Shift+G`) splits it up again. Gates are numbered in
   track order — use the Order −/+ control (or type a position) in the panel
   to re-sequence them; everything renumbers automatically. Gate 1 is the
   start/finish and gets a chequered line on the floor beneath it, which moves

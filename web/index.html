@@ -90,6 +90,10 @@
         <label id="prop-dir-out-label">Out through</label><select id="prop-dir-out" title="Which face to exit the cube through"></select>
         <label>Replace with</label><select id="prop-replace" title="Swap this for a different gate type, keeping its position"></select>
       </div>
+      <div class="prop-actions" id="prop-group-row">
+        <button id="prop-group" class="hidden" title="Group these gates, so clicking any one selects them all (Ctrl+G)">Group</button>
+        <button id="prop-ungroup" class="hidden" title="Split the group back into single gates (Ctrl+Shift+G)">Ungroup</button>
+      </div>
       <div class="prop-actions">
         <button id="prop-dup" title="Duplicate this gate (Ctrl+D)">Duplicate</button>
         <button id="prop-del" class="danger" title="Delete this gate (Del)">Delete</button>
@@ -200,6 +204,9 @@
       <tr><td>Scroll</td><td>Zoom</td></tr>
       <tr><td>Click gate</td><td>Select</td></tr>
       <tr><td><kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click</td><td>Add/remove a gate from the selection (move or rotate them as a group)</td></tr>
+      <tr><td><kbd>Ctrl+G</kbd></td><td>Group the selected gates — clicking any of them then selects the whole group, to move or rotate together. Saved with the track</td></tr>
+      <tr><td><kbd>Ctrl+Shift+G</kbd></td><td>Ungroup the selected gates</td></tr>
+      <tr><td><kbd>Alt</kbd>+click</td><td>Select just one gate out of a group, to edit it on its own</td></tr>
       <tr><td><kbd>G</kbd></td><td>Move selected gate(s)</td></tr>
       <tr><td><kbd>R</kbd></td><td>Rotate selected gate(s)</td></tr>
       <tr><td><kbd>Ctrl+D</kbd></td><td>Duplicate selected gate(s)</td></tr>
