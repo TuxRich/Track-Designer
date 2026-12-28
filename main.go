@@ -72,13 +72,17 @@ func main() {
 	pwLimit := server.NewPasswordLimiter(20, 2*time.Second, *trustProxy)
 	track := func(h http.HandlerFunc) http.HandlerFunc { return noStore(pwLimit.Wrap(h)) }
 
+	// Saves with no password, to tracks anyone may edit: far more than a person
+	// makes, even if a whole event shares one address, but it slows a script.
+	saveLimit := server.NewAnonymousWriteLimiter(60, time.Second, *trustProxy)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/gates", noStore(gates.HandleList))
 	mux.HandleFunc("POST /api/gates", noStore(gates.HandleCreate))
 	mux.HandleFunc("GET /api/tracks", track(tracks.HandleList))
 	mux.HandleFunc("POST /api/tracks", noStore(tracks.HandleCreate))
 	mux.HandleFunc("GET /api/tracks/{id}", track(tracks.HandleGet))
-	mux.HandleFunc("PUT /api/tracks/{id}", track(tracks.HandleUpdate))
+	mux.HandleFunc("PUT /api/tracks/{id}", track(saveLimit.Wrap(tracks.HandleUpdate)))
 	mux.HandleFunc("DELETE /api/tracks/{id}", track(tracks.HandleDelete))
 	mux.HandleFunc("GET /api/banners", noStore(banners.HandleList))
 	mux.Handle("GET /banners/", banners.FileServer())

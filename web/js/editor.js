@@ -9,6 +9,7 @@ import {
   normalizeCubeDir,
   makeStartLine,
   propByDefault,
+  shapeBuilders,
   OVERLAP_COLORS,
   DEFAULT_ARROW_COLOR,
   colorToCSS,
@@ -219,14 +220,18 @@ export class Editor {
 
   _applyDir(entry, dir) {
     const multi = entry.object.getObjectByName('frame')?.userData.multiDirectional;
-    entry.dir = multi ? normalizeCubeDir(dir) : dir === 'back' ? 'back' : 'forward';
+    // A stand-in can't tell which directions its real type has, so it keeps
+    // whatever was saved.
+    if (entry.def.missing) entry.dir = dir;
+    else entry.dir = multi ? normalizeCubeDir(dir) : dir === 'back' ? 'back' : 'forward';
     applyArrowDirection(entry.object, entry.dir, entry.arrowColor || DEFAULT_ARROW_COLOR);
   }
 
   _applyArrowVisibility(entry) {
     const arrow = this._arrowOf(entry);
-    // A prop isn't part of the flight sequence, so it never shows an arrow.
-    if (arrow) arrow.visible = this.showArrows && !entry.prop;
+    // A prop isn't part of the flight sequence, so it never shows an arrow;
+    // nor does a stand-in, whose real direction it might get wrong.
+    if (arrow) arrow.visible = this.showArrows && !entry.prop && !entry.def.missing;
   }
 
   setArrowsVisible(v) {
@@ -286,7 +291,8 @@ export class Editor {
   // Swap `entry` for a different gate type in the same spot, keeping its
   // position, rotation, height, direction, prop status and sequence number.
   replaceGate(entry, newDef) {
-    if (this.readOnly || !newDef || newDef.id === entry.typeId) return entry;
+    if (this.readOnly || !newDef) return entry;
+    if (newDef.id === entry.typeId && !entry.def.missing) return entry;
     const idx = this.gates.indexOf(entry);
     if (idx < 0) return entry;
 
@@ -726,14 +732,19 @@ export class Editor {
     });
   }
 
+  // Returns the ids of any gate types the track uses that can't be drawn —
+  // missing from the server, or with a shape this version doesn't know. Those
+  // gates load as grey stand-ins: leaving them out would delete them for good
+  // the next time the track was saved.
   loadFrom(gateList, defsById) {
     this.clearAll();
+    const missing = new Set();
     this._batched(() => {
       for (const g of gateList || []) {
-        const def = defsById[g.typeId];
-        if (!def) {
-          console.warn(`Track references unknown gate type "${g.typeId}" — skipped`);
-          continue;
+        let def = defsById[g.typeId];
+        if (!def || !shapeBuilders[def.shape]) {
+          missing.add(g.typeId);
+          def = standInDef(g.typeId);
         }
         // Older tracks saved a boolean `reversed` instead of `dir`, and had no
         // `prop` field (fall back to the type's default).
@@ -745,9 +756,24 @@ export class Editor {
           groupId: typeof g.group === 'string' ? g.group : null,
         });
       }
-      this._pruneGroups(); // e.g. a group member's type was skipped
+      this._pruneGroups(); // e.g. a file edited by hand
     });
+    return [...missing];
   }
+}
+
+// Drawn in place of a gate whose type can't be. `missing` marks it, so its
+// saved details are written back untouched.
+function standInDef(typeId) {
+  return {
+    id: typeId,
+    name: `missing type "${typeId}"`,
+    shape: 'square',
+    innerSize: 0.75,
+    tubeWidth: 0.03,
+    color: '#8b93a1',
+    missing: true,
+  };
 }
 
 function round3(v) {

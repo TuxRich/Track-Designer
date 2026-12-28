@@ -184,6 +184,8 @@ func TestOverwriteKeepsPreviousVersion(t *testing.T) {
 
 func TestBackupKeepsProtectionAndIsPruned(t *testing.T) {
 	s, h := newTestStore(t)
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { now = now.Add(time.Second); return now }
 	id := create(t, h, "v0", "pw", false)
 	for i := 1; i <= historyKeep+5; i++ {
 		body := fmt.Sprintf(`{"name":"v%d","data":{}}`, i)
@@ -192,8 +194,8 @@ func TestBackupKeepsProtectionAndIsPruned(t *testing.T) {
 		}
 	}
 	files := historyFiles(t, s, id)
-	if len(files) != historyKeep {
-		t.Fatalf("want %d backups after pruning, found %d", historyKeep, len(files))
+	if want := historyKeep + 1; len(files) != want { // the newest, plus the hour's first
+		t.Fatalf("want %d backups after pruning, found %d", want, len(files))
 	}
 	newest, _ := os.ReadFile(files[len(files)-1])
 	if !strings.Contains(string(newest), `"passwordHash"`) {
@@ -204,6 +206,79 @@ func TestBackupKeepsProtectionAndIsPruned(t *testing.T) {
 	json.Unmarshal(do(t, h, "GET", "/api/tracks", "", "").Body.Bytes(), &list)
 	if len(list) != 1 {
 		t.Errorf("list should show 1 track, got %d", len(list))
+	}
+}
+
+// However many times junk is saved over an open track, the version from before
+// it started must still be there to restore.
+func TestFloodOfSavesCannotWipeHistory(t *testing.T) {
+	s, h := newTestStore(t)
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { now = now.Add(time.Second); return now }
+	id := create(t, h, "the real design", "", false)
+	for i := 0; i < historyKeep*4; i++ {
+		if rec := do(t, h, "PUT", "/api/tracks/"+id, "", `{"name":"junk","data":{}}`); rec.Code != http.StatusOK {
+			t.Fatalf("save %d: got %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	oldest, err := os.ReadFile(historyFiles(t, s, id)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(oldest), "the real design") {
+		t.Errorf("the original was pushed out of the history; oldest kept is %s", oldest)
+	}
+}
+
+func TestHistoryIsThinnedByAge(t *testing.T) {
+	now := time.Date(2026, 3, 31, 12, 30, 0, 0, time.UTC)
+	name := func(at time.Time) string { return at.Format(historyStamp) + ".json" }
+	var paths []string
+	// A save every ten minutes for the last 60 days.
+	for at := now.Add(-60 * 24 * time.Hour); !at.After(now); at = at.Add(10 * time.Minute) {
+		paths = append(paths, name(at))
+	}
+	paths = append(paths, "kept-by-hand.json")
+
+	gone := map[string]bool{}
+	for _, p := range expiredHistory(paths, now) {
+		gone[p] = true
+	}
+	for _, c := range []struct {
+		what string
+		at   time.Time
+		keep bool
+	}{
+		{"newest", now, true},
+		{"first of an hour yesterday", time.Date(2026, 3, 30, 9, 0, 0, 0, time.UTC), true},
+		{"later in that hour", time.Date(2026, 3, 30, 9, 10, 0, 0, time.UTC), false},
+		{"first of a day last week", time.Date(2026, 3, 24, 0, 0, 0, 0, time.UTC), true},
+		{"later that day", time.Date(2026, 3, 24, 9, 0, 0, 0, time.UTC), false},
+		{"first of a day two months ago", time.Date(2026, 2, 5, 0, 0, 0, 0, time.UTC), false},
+	} {
+		if gone[name(c.at)] == c.keep {
+			t.Errorf("%s: kept=%t, want %t", c.what, !gone[name(c.at)], c.keep)
+		}
+	}
+	if gone["kept-by-hand.json"] {
+		t.Error("a file without a timestamp name should be left alone")
+	}
+	if left := len(paths) - len(gone); left > historyKeep+48+31+3 {
+		t.Errorf("%d versions left, history should stay bounded", left)
+	}
+
+	// Thinning again as time passes must not lose a day's first version.
+	var kept []string
+	for _, p := range paths {
+		if !gone[p] {
+			kept = append(kept, p)
+		}
+	}
+	later := expiredHistory(kept, now.Add(72*time.Hour))
+	for _, p := range later {
+		if p == name(time.Date(2026, 3, 30, 0, 0, 0, 0, time.UTC)) {
+			t.Error("a day's first version was lost when its hours expired")
+		}
 	}
 }
 

@@ -78,12 +78,26 @@ type TrackSummary struct {
 // let a single client's guessing stall every other request.
 type TrackStore struct {
 	dir           string
-	adminPassword string // master password; empty disables admin override
+	adminPassword string           // master password; empty disables admin override
+	now           func() time.Time // replaceable in tests
 	mu            sync.RWMutex
 }
 
-// historyKeep is how many earlier versions of each track are kept.
-const historyKeep = 20
+// How much of each track's history is kept: the newest historyKeep versions,
+// plus the first version backed up in each hour of the last historyHours and
+// in each day of the last historyDays. The count alone would let anyone wipe
+// an open track for good by saving junk over it historyKeep+1 times; the first
+// backup of an hour or day is from before any such burst, and no number of
+// saves can push it out.
+const (
+	historyKeep  = 20
+	historyHours = 48 * time.Hour
+	historyDays  = 30 * 24 * time.Hour
+)
+
+// historyStamp names history files. Fixed-width UTC timestamps sort
+// chronologically as plain strings.
+const historyStamp = "20060102T150405.000000000Z"
 
 var validID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
@@ -91,7 +105,7 @@ func NewTrackStore(dir, adminPassword string) (*TrackStore, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	return &TrackStore{dir: dir, adminPassword: adminPassword}, nil
+	return &TrackStore{dir: dir, adminPassword: adminPassword, now: time.Now}, nil
 }
 
 func (s *TrackStore) path(id string) string {
@@ -155,8 +169,8 @@ func (s *TrackStore) save(t *Track) error {
 // backup copies the current version of a track into its history folder before
 // it is overwritten or deleted, so a bad save or deliberate vandalism can be
 // undone by copying the file back. The raw file is kept as-is, password hash
-// included, so a restored track keeps its protection. Only the newest
-// historyKeep versions are kept. The caller holds s.mu for writing.
+// included, so a restored track keeps its protection. Older versions are
+// thinned out by expiredHistory. The caller holds s.mu for writing.
 func (s *TrackStore) backup(id string) error {
 	data, err := os.ReadFile(s.path(id))
 	if err != nil {
@@ -166,8 +180,8 @@ func (s *TrackStore) backup(id string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	// Fixed-width UTC timestamps sort chronologically as plain strings.
-	name := time.Now().UTC().Format("20060102T150405.000000000Z") + ".json"
+	now := s.now().UTC()
+	name := now.Format(historyStamp) + ".json"
 	if err := writeFileAtomic(filepath.Join(dir, name), data); err != nil {
 		return err
 	}
@@ -175,14 +189,55 @@ func (s *TrackStore) backup(id string) error {
 	if err != nil {
 		return err
 	}
-	sort.Strings(versions)
-	for len(versions) > historyKeep {
-		if err := os.Remove(versions[0]); err != nil {
+	for _, p := range expiredHistory(versions, now) {
+		if err := os.Remove(p); err != nil {
 			return err
 		}
-		versions = versions[1:]
 	}
 	return nil
+}
+
+// expiredHistory picks which of a track's history files to delete; see
+// historyKeep for what stays. A file whose name isn't a timestamp was put
+// there by hand, and is left alone.
+func expiredHistory(paths []string, now time.Time) []string {
+	type version struct {
+		path string
+		at   time.Time
+	}
+	versions := make([]version, 0, len(paths))
+	for _, p := range paths {
+		at, err := time.Parse(historyStamp, strings.TrimSuffix(filepath.Base(p), ".json"))
+		if err == nil {
+			versions = append(versions, version{p, at})
+		}
+	}
+	sort.Slice(versions, func(i, j int) bool { return versions[i].at.Before(versions[j].at) })
+
+	var expired []string
+	seen := map[string]bool{}
+	// first reports whether v is the earliest version in its hour or day, for
+	// as long as that hour or day is recent enough to keep.
+	first := func(v version, layout string, window time.Duration) bool {
+		if now.Sub(v.at) > window {
+			return false
+		}
+		key := v.at.Format(layout)
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		return true
+	}
+	for i, v := range versions {
+		hourly := first(v, "2006-01-02T15", historyHours)
+		daily := first(v, "2006-01-02", historyDays)
+		newest := i >= len(versions)-historyKeep
+		if !hourly && !daily && !newest {
+			expired = append(expired, v.path)
+		}
+	}
+	return expired
 }
 
 func newID() string {

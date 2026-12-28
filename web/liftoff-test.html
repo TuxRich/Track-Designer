@@ -79,6 +79,24 @@ const CHECKS = [
     return ids.length === r.checkpoints
       && ids.every((i) => r.track.includes(`<instanceID>${i}</instanceID>`));
   }],
+  ['a reversed gate exports like one turned right round', () => {
+    const one = (rotY, dir) => convert({ id: 't', name: 't', data: { arena: { w: 6, d: 5, h: 3 },
+      gates: [{ typeId: 'square-75', x: 2, z: 2, height: 0, rotY, dir }] } }, { scale: 2, defs });
+    return [0, 0.6, Math.PI / 2].every((t) =>
+      one(t, 'back').track === one(t + Math.PI, 'forward').track);
+  }],
+  ['a gate faces the next one along, whichever way the course runs', () => {
+    // Two gates 3 m apart, each turned to face from the first to the second.
+    return [0, 0.6, Math.PI / 2, 2.5, -1.9].every((t) => {
+      const at = (k) => ({ typeId: 'square-75', x: 3 + k * Math.sin(t), z: 3 + k * Math.cos(t), height: 0, rotY: t, dir: 'forward' });
+      const { track } = convert({ id: 't', name: 't', data: { arena: { w: 6, d: 6, h: 3 }, gates: [at(-1.5), at(1.5)] } }, { scale: 2, defs });
+      const cps = track.split('<TrackBlueprint ').filter((b) => b.includes('CheckpointBoxFlexible01'));
+      const num = (b, tag, axis) => parseFloat(b.split(`<${tag}>`)[1].split(`<${axis}>`)[1]);
+      const [a, b] = cps.map((c) => [num(c, 'position', 'x'), num(c, 'position', 'z')]);
+      const want = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      return Math.cos(num(cps[0], 'rotation', 'y') * Math.PI / 180 - want) > 0.999;
+    });
+  }],
 ];
 
 $('checks').innerHTML = CHECKS.map(([label, fn]) => {

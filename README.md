@@ -27,7 +27,7 @@ Flags:
 | `-tracks` | `data/tracks` | Directory where saved tracks are stored |
 | `-dev` | off | Serve the frontend from `./web` on disk instead of the copy embedded in the binary (use while editing frontend code) |
 | `-admin-password` | `$TRACK_ADMIN_PASSWORD` | Master password: edit, delete or view any track |
-| `-trust-proxy` | off | Identify clients by `X-Forwarded-For` / `X-Real-IP` when rate-limiting password attempts. **Turn this on behind a reverse proxy** (nginx, Caddy, Cloudflare…), or every visitor shares the proxy's address and one person's guessing throttles everyone. Leave it off otherwise — clients could forge the header to dodge the limit. |
+| `-trust-proxy` | off | Identify clients by `X-Forwarded-For` / `X-Real-IP` when rate-limiting password attempts. **Turn this on behind a reverse proxy** (nginx, Caddy, Cloudflare…), or every visitor shares the proxy's address and one person's guessing throttles everyone. The proxy must set `X-Forwarded-For` itself; in nginx, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Only the last address in it is used, since a client can forge the rest. With another proxy or CDN in front of yours, have yours restore the visitor's address first (nginx's `real_ip` module). Leave it off otherwise — clients could forge the header to dodge the limit. |
 
 `go build` produces a single self-contained binary — the frontend is embedded.
 Only the `gates/` folder (and a writable tracks directory) needs to ship with it.
@@ -87,12 +87,17 @@ Only the `gates/` folder (and a writable tracks directory) needs to ship with it
   track).
 - **History and undelete** — before a track is overwritten or deleted, the
   previous version is copied to `data/tracks/.history/<track-id>/`, keeping
-  the last 20 versions per track. To restore one, copy the file you want back
-  to `data/tracks/<track-id>.json`; it keeps its password and privacy.
+  the last 20 versions per track, plus the first of each hour for two days and
+  of each day for 30 days — so however many times someone saves junk over an
+  open track, the version from before is still there. To restore one, copy the
+  file you want back to `data/tracks/<track-id>.json`; it keeps its password
+  and privacy.
 - **Deleting** — a password-protected track needs its password (or the admin
   password). A track **without** a password can only be deleted by the admin —
   otherwise anyone could list and delete every open track. Open tracks can
-  still be edited and saved by anyone, but each save is backed up as above.
+  still be edited and saved by anyone, but each save is backed up as above, and
+  saves without a password are limited to 60 at once per visitor, then one a
+  second.
 - **Password attempts are rate-limited** — 20 at once per visitor, then one
   every two seconds. Browsing never sends a password, so it's never slowed.
   Password checks also run outside the track store's lock, so someone

@@ -33,6 +33,7 @@
 // bundles; the Sports Hall bounds from its scene (the hall shell mesh).
 
 import { aes128EcbEncrypt } from './aes128.js';
+import { CUBE_NORMALS, cubePass } from './cubefaces.js';
 
 const KEY = new TextEncoder().encode('VelocidrrdicoleV');
 
@@ -93,28 +94,6 @@ function qrot(q, v) {
     vy + w * ty + (z * tx - x * tz),
     vz + w * tz + (x * ty - y * tx),
   ];
-}
-
-// Outward face normals of a cube gate, in the designer's frame (gates.js).
-const CUBE_NORMALS = {
-  front: [0, 0, -1],
-  back: [0, 0, 1],
-  left: [-1, 0, 0],
-  right: [1, 0, 0],
-  top: [0, 1, 0],
-  bottom: [0, -1, 0],
-};
-
-// A cube pass is "in>out" (e.g. "top>left"). Same rules as normalizeCubeDir
-// in gates.js, copied so the exporter doesn't pull in three.js: older tracks
-// saved single keywords.
-const LEGACY_CUBE_DIRS = {
-  forward: 'front>back', back: 'back>front', right: 'left>right',
-  left: 'right>left', down: 'top>bottom', up: 'bottom>top',
-};
-function cubePass(dir) {
-  const [a, b] = (dir?.includes('>') ? dir : LEGACY_CUBE_DIRS[dir] || 'front>back').split('>');
-  return [CUBE_NORMALS[a] ? a : 'front', CUBE_NORMALS[b] ? b : 'back'];
 }
 
 // Stored as (w, x, y, z) x1000. The sign of a quaternion is free, so keep w
@@ -310,9 +289,9 @@ export function convert(src, defs, { scale = 1, scene = SCENES.sportsHall } = {}
       const k = (outer * scale) / spec.native;
       // The designer's fly-through axis is its local +Z; the gate's +X has
       // to point the other way (see "Gate direction" above), a quarter turn
-      // round the other side.
+      // round the other side. A reversed gate is flown towards -Z instead.
       const it = item(prefab, spec.root, toWorld(g.x, g.height || 0, g.z),
-        -deg(g.rotY) + 90, [k, k, k]);
+        -deg(g.rotY) + (g.dir === 'back' ? -90 : 90), [k, k, k]);
       addCourse(it, race);
       reach((g.height || 0) + outer);
       summary.push({

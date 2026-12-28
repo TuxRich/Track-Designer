@@ -19,6 +19,7 @@
 
 import { uuid5 } from './uuid5.js';
 import * as cat from './catalog.js';
+import { cubeHeading } from '../export/cubefaces.js';
 import { Instances, checkpoint, flag, raceXml, spawnpoint, trackXml } from './xml.js';
 
 // Handedness.
@@ -28,11 +29,14 @@ import { Instances, checkpoint, flag, raceXml, spawnpoint, trackXml } from './xm
 // unchanged, which mirrors the whole course -- confirmed in the air: Cream
 // First #1 turned right after gate 1 where the designer turns left.
 //
-// Mirroring x also negates every heading, which cancels the
-// anticlockwise-to-clockwise flip already needed, leaving YAW_SIGN at +1. The
-// two must change together, so they derive from one flag.
+// Mirroring x also negates every heading. A designer gate turned by t faces
+// (sin t, cos t) in (x, z), and a Unity yaw of t faces the same way, so with no
+// mirror the angle carries straight over; mirrored, the gate faces
+// (-sin t, cos t), which is a yaw of -t. The two must change together, so they
+// derive from one flag. (This was once +1, which left every sideways gate
+// facing back up the course and every angled one leaning the wrong way.)
 export const MIRROR_X = true;
-const YAW_SIGN = MIRROR_X ? 1.0 : -1.0;
+const YAW_SIGN = MIRROR_X ? -1.0 : 1.0;
 
 const NS = '6f1d2c84-5a3b-4e97-b0c2-7d9e4f8a1b60';
 const FLOOR_TILE = 'DrawingBoardCube10mx10m03';  // bottom-pivot: at y=-10 its top is y=0
@@ -154,7 +158,14 @@ export function convert(src, {
     // furniture it is the item's OWN height, so a table with height 0.7 stands
     // on the floor rather than floating 1.4 m up at x2.
     const y = (kind === 'table' || kind === 'chair') ? 0.0 : g.height * scale;
-    const yaw = (g.rotY * 180 / Math.PI) * YAW_SIGN;
+    // Which way the element is flown, relative to its own +Z: a reversed gate
+    // goes the other way, and a cube from its entry face to its exit face.
+    const turn = kind === 'cube' ? cubeHeading(g.dir)
+      : role === 'gate' && g.dir === 'back' ? Math.PI : 0;
+    const flown = ((g.rotY + turn) * 180 / Math.PI) * YAW_SIGN;
+    // A cube looks the same from every side, so it stays square to its own
+    // frame however it is flown.
+    const yaw = kind === 'cube' ? (g.rotY * 180 / Math.PI) * YAW_SIGN : flown;
     const target = size * scale;
     if (!g.prop && role !== 'decoration') ci += 1;
 
@@ -170,9 +181,9 @@ export function convert(src, {
         // gate leaves a ring you can fly through cleanly and still miss.
         const [, sc] = cat.pickCheckpoint(gw, gh);
         const cid = ids.take();
-        add(checkpoint(cid, [x, y + gh / 2.0, z], [0, yaw, 0], sc));
+        add(checkpoint(cid, [x, y + gh / 2.0, z], [0, flown, 0], sc));
         order.push(cid);
-        if (first === null) first = [x, y, z, yaw];
+        if (first === null) first = [x, y, z, flown];
       }
     } else if (role === 'obstacle') {
       const [item, native] = cat.pickPole(target);

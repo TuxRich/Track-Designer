@@ -141,6 +141,7 @@ export class UI {
       const def = this.gateDefs?.find((d) => d.id === id);
       if (entry && def && !this._fillingProps) this.editor.replaceGate(entry, def);
       $('prop-replace').value = '';
+      $('prop-replace').blur(); // done with it — give the keyboard back to the gate
     });
     $('prop-reverse').addEventListener('click', () => {
       const entry = this.editor.selected;
@@ -192,7 +193,9 @@ export class UI {
       return;
     }
     $('prop-single').classList.remove('hidden');
-    $('prop-hint').textContent = entry.groupId
+    $('prop-hint').textContent = entry.def.missing
+      ? "This server doesn't have this gate's type. It's kept as it is when you save, or pick another type under Replace with."
+      : entry.groupId
       ? 'In a group: click it without Alt to select the whole group. G = move, R = rotate'
       : 'G = move, R = rotate, Esc = deselect';
     this._fillingProps = true;
@@ -217,7 +220,7 @@ export class UI {
     // Poles have no fly-through direction. Planar gates get ⇄ Reverse;
     // multidirectional shapes (cube) get the full six-way dropdown. Props
     // aren't flown, so they show no direction control at all.
-    const hasArrow = !!entry.object.getObjectByName('arrow') && !entry.prop;
+    const hasArrow = !!entry.object.getObjectByName('arrow') && !entry.prop && !entry.def.missing;
     const multi = !!entry.object.getObjectByName('frame')?.userData.multiDirectional;
     $('prop-reverse-label').classList.toggle('hidden', !hasArrow || multi);
     $('prop-reverse').classList.toggle('hidden', !hasArrow || multi);
@@ -760,9 +763,9 @@ export class UI {
     this.openDialog('dlg-load');
   }
 
-  toast(msg, isError = false) {
+  toast(msg, isError = false, ms = 3000) {
     this.setStatus(isError ? `⚠ ${msg}` : msg);
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => this.setStatus(), 3000);
+    this._toastTimer = setTimeout(() => this.setStatus(), ms);
   }
 }
