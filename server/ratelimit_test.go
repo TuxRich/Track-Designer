@@ -91,12 +91,76 @@ func TestLimiterProxyHeadersOnlyWhenTrusted(t *testing.T) {
 	// forwarded header is what tells them apart.
 	l, _ = limiterWithClock(1, time.Hour, true)
 	h = l.Wrap(okHandler)
-	hit(h, "10.0.0.1:1", "x", map[string]string{"X-Forwarded-For": "5.5.5.5, 10.0.0.1"})
+	hit(h, "10.0.0.1:1", "x", map[string]string{"X-Forwarded-For": "5.5.5.5"})
 	if code := hit(h, "10.0.0.1:1", "x", map[string]string{"X-Forwarded-For": "6.6.6.6"}); code != http.StatusOK {
 		t.Fatalf("different clients behind the proxy were lumped together: got %d", code)
 	}
 	if code := hit(h, "10.0.0.1:1", "x", map[string]string{"X-Forwarded-For": "5.5.5.5"}); code != http.StatusTooManyRequests {
 		t.Fatalf("same client behind the proxy wasn't limited: got %d", code)
+	}
+}
+
+// Behind a proxy that extends X-Forwarded-For, everything but the last entry
+// is whatever the client sent, so it must not earn a fresh allowance.
+func TestLimiterIgnoresForgedForwardedEntries(t *testing.T) {
+	l, _ := limiterWithClock(1, time.Hour, true)
+	h := l.Wrap(okHandler)
+	hit(h, "10.0.0.1:1", "x", map[string]string{"X-Forwarded-For": "9.9.9.9, 5.5.5.5"})
+	if code := hit(h, "10.0.0.1:1", "x", map[string]string{"X-Forwarded-For": "8.8.8.8, 5.5.5.5"}); code != http.StatusTooManyRequests {
+		t.Fatalf("a forged first entry bypassed the limit: got %d", code)
+	}
+
+	// The same, from a proxy that adds a header of its own.
+	req := httptest.NewRequest("GET", "/api/tracks", nil)
+	req.Header.Set("X-Track-Password", "x")
+	req.Header.Add("X-Forwarded-For", "7.7.7.7")
+	req.Header.Add("X-Forwarded-For", "5.5.5.5")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("a forged first header bypassed the limit: got %d", rec.Code)
+	}
+}
+
+func TestLimiterTreatsAnIPv6NetworkAsOneClient(t *testing.T) {
+	l, _ := limiterWithClock(1, time.Hour, false)
+	h := l.Wrap(okHandler)
+	hit(h, "[2001:db8:1:2::1]:1", "x", nil)
+	if code := hit(h, "[2001:db8:1:2:aaaa::9]:1", "x", nil); code != http.StatusTooManyRequests {
+		t.Fatalf("another address in the same /64: got %d, want 429", code)
+	}
+	if code := hit(h, "[2001:db8:1:3::1]:1", "x", nil); code != http.StatusOK {
+		t.Fatalf("a different /64 must have its own allowance: got %d", code)
+	}
+}
+
+func TestLimiterMemoryIsBoundedEvenWithBusyClients(t *testing.T) {
+	l, now := limiterWithClock(1, time.Hour, false)
+	for i := 0; i < maxBuckets+50; i++ {
+		*now = now.Add(time.Millisecond) // nobody has refilled
+		l.allow(string(rune(i)))
+	}
+	if len(l.buckets) > maxBuckets {
+		t.Fatalf("%d buckets, want at most %d", len(l.buckets), maxBuckets)
+	}
+	if _, kept := l.buckets[string(rune(maxBuckets+49))]; !kept {
+		t.Fatal("the newest client was dropped instead of the oldest")
+	}
+}
+
+func TestAnonymousWriteLimiter(t *testing.T) {
+	l := NewAnonymousWriteLimiter(2, time.Hour, false)
+	h := l.Wrap(okHandler)
+	for i := 0; i < 2; i++ {
+		if code := hit(h, "1.2.3.4:5", "", nil); code != http.StatusOK {
+			t.Fatalf("save %d within burst: got %d", i, code)
+		}
+	}
+	if code := hit(h, "1.2.3.4:5", "", nil); code != http.StatusTooManyRequests {
+		t.Fatalf("anonymous save past burst: got %d, want 429", code)
+	}
+	if code := hit(h, "1.2.3.4:5", "pw", nil); code != http.StatusOK {
+		t.Fatalf("a save with a password isn't this limiter's business: got %d", code)
 	}
 }
 

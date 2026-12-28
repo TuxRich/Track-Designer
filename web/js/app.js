@@ -81,9 +81,9 @@ async function enterViewMode(id) {
       return;
     }
   }
-  loadTrackData(t.data);
+  const missing = loadTrackData(t.data);
   ui.setViewOnly(t.name);
-  ui.toast(`Viewing shared track "${t.name}"`);
+  toastLoaded(`Viewing shared track "${t.name}"`, missing);
 }
 
 // ---------- track document ----------
@@ -100,9 +100,46 @@ function loadTrackData(data) {
   const arena = data?.arena || { w: 10, d: 8, h: 3 };
   sceneMgr.setArena(arena.w, arena.d, arena.h);
   sceneMgr.resetCamera();
-  editor.loadFrom(data?.gates, defsById);
+  const missing = editor.loadFrom(data?.gates, defsById);
   measure.loadFrom(data?.measurements);
+  return missing; // gate types that couldn't be drawn
 }
+
+function toastLoaded(msg, missing) {
+  if (!missing.length) return ui.toast(msg);
+  const n = editor.gates.filter((g) => g.def.missing).length;
+  const which = missing.map((id) => `"${id}"`).join(', ');
+  const kept = editor.readOnly ? '' : ' and kept when you save';
+  ui.toast(`${msg}, but this server is missing gate type ${which}: ${n} gate${n === 1 ? ' is' : 's are'} shown in grey${kept}`, true, 12_000);
+}
+
+// ---------- unsaved changes ----------
+
+// The document as last saved or loaded. Comparing against it, rather than
+// flagging every edit, means nothing can be missed, and a change that is put
+// back doesn't count.
+let savedDoc = null;
+
+function docKey(name, data) {
+  return JSON.stringify([name.trim() || 'Untitled track', data]);
+}
+
+function markSaved(key = docKey($('track-name').value, trackData())) {
+  savedDoc = key;
+}
+
+function hasUnsavedChanges() {
+  if (editor.readOnly) return false; // a shared view has nothing to save
+  const data = trackData();
+  if (!currentTrackId && !data.gates.length && !data.measurements.length) return false;
+  return docKey($('track-name').value, data) !== savedDoc;
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (!hasUnsavedChanges()) return;
+  e.preventDefault();
+  e.returnValue = true; // browsers that don't act on preventDefault here
+});
 
 // Password for the currently-loaded protected track, remembered for this
 // session so you only type it once per track.
@@ -114,9 +151,17 @@ let currentProtected = false;
 async function saveTrack() {
   const name = $('track-name').value.trim() || 'Untitled track';
   if (!currentTrackId) return saveTrackAs(); // nothing loaded — save as new
-  try {
-    await api.updateTrack(currentTrackId, name, trackData(), currentPassword);
+  // What is being sent, so edits made while it's on its way still count as
+  // unsaved — as does another track, if one is loaded in the meantime.
+  const id = currentTrackId;
+  const data = trackData();
+  const saved = () => {
+    if (currentTrackId === id) markSaved(docKey(name, data));
     ui.toast(`Saved "${name}"`);
+  };
+  try {
+    await api.updateTrack(id, name, data, currentPassword);
+    saved();
     return;
   } catch (err) {
     if (err.status !== 403) {
@@ -128,9 +173,9 @@ async function saveTrack() {
   const pw = await ui.askPassword(`"${name}" is password-protected. Enter its password (or the admin password) to overwrite it — or cancel and use Save As.`);
   if (pw === null) return;
   try {
-    await api.updateTrack(currentTrackId, name, trackData(), pw);
+    await api.updateTrack(id, name, data, pw);
     currentPassword = pw; // remember for later saves this session
-    ui.toast(`Saved "${name}"`);
+    saved();
   } catch (err) {
     ui.toast(err.status === 403 ? 'Wrong password — track not saved.' : `Save failed: ${err.message}`, true);
   }
@@ -140,7 +185,9 @@ async function saveTrack() {
 function saveTrackAs() {
   ui.openSaveDialog($('track-name').value.trim(), async ({ name, password, private: isPrivate }) => {
     try {
-      const t = await api.createTrack(name, trackData(), password, isPrivate);
+      const data = trackData();
+      const t = await api.createTrack(name, data, password, isPrivate);
+      markSaved(docKey(name, data));
       currentTrackId = t.id;
       currentPassword = password || '';
       currentProtected = !!t.protected;
@@ -155,6 +202,7 @@ function saveTrackAs() {
 
 // Open a track. Private ones need a password, so retry once after asking.
 async function loadTrack(id, password = '') {
+  if (hasUnsavedChanges() && !confirm('Load another track? Your unsaved changes will be lost.')) return;
   let t;
   try {
     t = await api.getTrack(id, password);
@@ -177,9 +225,10 @@ async function loadTrack(id, password = '') {
   currentPassword = password; // reuse for saving if it's also the edit password
   currentProtected = !!t.protected;
   $('track-name').value = t.name;
-  loadTrackData(t.data);
+  const missing = loadTrackData(t.data);
+  markSaved();
   const how = t.private ? ' 🚧 (private)' : t.protected ? ' 🔒 (protected — Save As to keep your own copy)' : '';
-  ui.toast(`Loaded "${t.name}"${how}`);
+  toastLoaded(`Loaded "${t.name}"${how}`, missing);
 }
 
 // Delete a track, prompting for a password if it's protected. Returns true
@@ -193,7 +242,10 @@ async function deleteTrack(t) {
   if (pw === null) return false;
   try {
     await api.deleteTrack(t.id, pw);
-    if (t.id === currentTrackId) currentTrackId = null;
+    if (t.id === currentTrackId) {
+      currentTrackId = null;
+      savedDoc = null; // what's on screen is now the only copy
+    }
     ui.toast(`Deleted "${t.name}"`);
     return true;
   } catch (err) {
@@ -211,12 +263,13 @@ function newTrack() {
   $('track-name').value = '';
   editor.clearAll();
   measure.clearAll();
+  markSaved();
 }
 
 // ---------- toolbar ----------
 
 $('btn-new').addEventListener('click', () => {
-  if (editor.gates.length && !confirm('Start a new track? Unsaved changes will be lost.')) return;
+  if (hasUnsavedChanges() && !confirm('Start a new track? Your unsaved changes will be lost.')) return;
   newTrack();
 });
 
@@ -444,7 +497,8 @@ $('btn-new-gate').addEventListener('click', () => {
 // ---------- keyboard ----------
 
 window.addEventListener('keydown', (e) => {
-  const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  const focused = document.activeElement;
+  const typing = ['INPUT', 'TEXTAREA'].includes(focused?.tagName);
 
   if (e.key === 'Escape') {
     if (ui.dialogOpen) return ui.closeDialogs();
@@ -454,13 +508,17 @@ window.addEventListener('keydown', (e) => {
     editor.deselect();
     return;
   }
-  if (typing) return;
-
-  if (e.ctrlKey && e.key.toLowerCase() === 's') {
+  // Ctrl+S (Cmd+S on a Mac) saves from anywhere, even while typing in a field.
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
-    if (!editor.readOnly) saveTrack();
+    if (ui.dialogOpen || editor.readOnly) return;
+    if (typing) focused.blur(); // apply a half-typed number first
+    saveTrack();
     return;
   }
+  // The rest act on the scene, so not while typing or behind a dialog.
+  if (typing || ui.dialogOpen) return;
+
   if (e.ctrlKey && e.key.toLowerCase() === 'g') {
     e.preventDefault(); // otherwise the browser's "find next"
     if (e.shiftKey) editor.ungroupSelected();
@@ -472,6 +530,8 @@ window.addEventListener('keydown', (e) => {
     editor.duplicateSelected();
     return;
   }
+  // In a dropdown, letters jump to an option.
+  if (focused?.tagName === 'SELECT' && e.key.length === 1) return;
   switch (e.key.toLowerCase()) {
     case 'g':
       editor.setTransformMode('translate');
