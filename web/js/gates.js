@@ -17,6 +17,53 @@ function frameMaterial(def) {
   });
 }
 
+// Banner artwork still being fetched, so an export can wait for it.
+const loadingArtwork = new Set();
+
+// Put a sponsor/club image from the banners directory on a banner's panel,
+// stretched to fit. The panel is its plain colour until the image arrives, and
+// stays that way if it never does (renamed or deleted on the server).
+function showArtwork(panel, image) {
+  const url = `/banners/${encodeURIComponent(image)}`;
+  const done = new Promise((resolve) => {
+    new THREE.TextureLoader().load(url, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      panel.material.map = tex;
+      panel.material.color.set(0xffffff); // show the image at full brightness
+      panel.material.needsUpdate = true;
+      resolve();
+    }, undefined, () => {
+      console.warn(`Banner artwork "${image}" could not be loaded`);
+      resolve();
+    });
+  }).finally(() => loadingArtwork.delete(done));
+  loadingArtwork.add(done);
+}
+
+// Resolves once no artwork is loading, or after a few seconds regardless.
+export function artworkLoaded(timeout = 5000) {
+  return Promise.race([
+    Promise.all(loadingArtwork),
+    new Promise((resolve) => setTimeout(resolve, timeout)),
+  ]);
+}
+
+// Whether this version knows how to draw a gate definition.
+export function canDraw(def) {
+  return !!def && Object.hasOwn(shapeBuilders, def.shape);
+}
+
+// The height a gate type is placed at. For furniture that is its own height,
+// which can't be zero, so one that doesn't say gets the usual for its shape.
+export function defaultHeight(def) {
+  return def.defaultHeight || (isFurniture(def) ? shapeFieldMeta[def.shape].defaults.height : 0);
+}
+
+// Tables and chairs: `height` means how tall they are, not where they're hung.
+export function isFurniture(def) {
+  return def.shape === 'table' || def.shape === 'chair';
+}
+
 export const shapeBuilders = {
   square(def) {
     const g = new THREE.Group();
@@ -159,11 +206,11 @@ export const shapeBuilders = {
     body.name = 'tableBody';
     g.add(body);
     g.userData.isTable = true;
-    g.userData.frameHeight = def.defaultHeight || 0.7;
+    g.userData.frameHeight = defaultHeight(def);
     // Used as a gate, a table gets the normal straight direction arrow (sat
     // under the tabletop by setTableHeight — you fly under it). Hidden while
     // it's a prop.
-    g.userData.pickSize = { w: def.innerSize, h: def.defaultHeight || 0.7 };
+    g.userData.pickSize = { w: def.innerSize, h: defaultHeight(def) };
     return g;
   },
 
@@ -176,9 +223,9 @@ export const shapeBuilders = {
     body.name = 'tableBody';
     g.add(body);
     g.userData.isTable = true; // floor prop: sits on the floor, height editable
-    g.userData.frameHeight = def.defaultHeight || 0.45;
+    g.userData.frameHeight = defaultHeight(def);
     g.userData.directional = false; // furniture — no fly-through arrow
-    g.userData.pickSize = { w: def.innerSize, h: def.defaultHeight || 0.45 };
+    g.userData.pickSize = { w: def.innerSize, h: defaultHeight(def) };
     return g;
   },
 
@@ -194,16 +241,10 @@ export const shapeBuilders = {
     const thick = Math.max(0.02, def.tubeWidth || 0.03);
 
     const panelMat = frameMaterial(def);
-    if (def.image) {
-      // Sponsor/club artwork from the banners directory, stretched to fit.
-      const tex = new THREE.TextureLoader().load(`/banners/${encodeURIComponent(def.image)}`);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      panelMat.map = tex;
-      panelMat.color.set(0xffffff); // show the image at full brightness
-    }
     const panel = new THREE.Mesh(new THREE.BoxGeometry(W, H, thick), panelMat);
     panel.position.y = H / 2;
     g.add(panel);
+    if (def.image) showArtwork(panel, def.image);
 
     // Dark border bars so it reads as a framed sign.
     const borderMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });
@@ -739,8 +780,8 @@ export function buildGate(def, { ghost = false } = {}) {
     }
   });
 
-  if (frame.userData.isTable) setTableHeight(gate, def.defaultHeight || 0.7, ghost);
-  else setGateHeight(gate, def.defaultHeight || 0, ghost);
+  if (frame.userData.isTable) setTableHeight(gate, defaultHeight(def), ghost);
+  else setGateHeight(gate, defaultHeight(def), ghost);
   return gate;
 }
 

@@ -57,6 +57,17 @@ export function makeTextSprite(text, { height = 0.3, color = '#ffffff', backgrou
   return sprite;
 }
 
+// The largest arena, in metres. Each metre of edge is a label texture, so one
+// typed in millimetres would otherwise hang the page — and, once saved, hang it
+// for everyone who opened the track.
+export const ARENA_MAX = { w: 200, d: 200, h: 50 };
+const ARENA_DEFAULT = { w: 10, d: 8, h: 3 };
+
+function arenaSize(value, axis) {
+  const v = Number(value);
+  return v > 0 ? Math.min(v, ARENA_MAX[axis]) : ARENA_DEFAULT[axis];
+}
+
 // The 3D viewport: renderer, camera, lights, arena floor grid with meter
 // markers, and boundary walls. The arena's corner is at the origin and it
 // extends into +X / +Z, so gate coordinates read directly as "meters from
@@ -64,7 +75,7 @@ export function makeTextSprite(text, { height = 0.3, color = '#ffffff', backgrou
 export class SceneManager {
   constructor(canvas) {
     this.canvas = canvas;
-    this.arena = { w: 10, d: 8, h: 3 };
+    this.arena = { ...ARENA_DEFAULT };
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
@@ -138,7 +149,7 @@ export class SceneManager {
   }
 
   setArena(w, d, h) {
-    this.arena = { w, d, h };
+    this.arena = { w: arenaSize(w, 'w'), d: arenaSize(d, 'd'), h: arenaSize(h, 'h') };
     this.buildArena();
   }
 
