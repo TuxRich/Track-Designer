@@ -9,7 +9,9 @@ import {
   normalizeCubeDir,
   makeStartLine,
   propByDefault,
-  shapeBuilders,
+  canDraw,
+  defaultHeight,
+  isFurniture,
   OVERLAP_COLORS,
   DEFAULT_ARROW_COLOR,
   colorToCSS,
@@ -19,6 +21,7 @@ import { makeTextSprite, disposeObject } from './scene.js';
 const SNAP_MOVE = 0.1; // meters
 const SNAP_ROT = THREE.MathUtils.degToRad(15);
 const CLICK_SLOP_PX = 5;
+const TAP_SLOP_PX = 12; // a finger never lands and lifts in quite the same spot
 
 // Owns all placed gates: placement ghost, selection, transform gizmo,
 // numbering labels, and (de)serialization of the gate list.
@@ -75,7 +78,8 @@ export class Editor {
 
     const canvas = sceneMgr.canvas;
     canvas.addEventListener('pointerdown', (e) => {
-      this._downAt = [e.clientX, e.clientY];
+      // A second finger makes it a pinch or a pan, not a tap.
+      this._downAt = e.isPrimary ? [e.clientX, e.clientY] : null;
     });
     canvas.addEventListener('pointerup', (e) => this._onPointerUp(e));
     canvas.addEventListener('pointermove', (e) => this._onPointerMove(e));
@@ -135,12 +139,18 @@ export class Editor {
     if (e.button !== 0 || !this._downAt) return;
     const moved = Math.hypot(e.clientX - this._downAt[0], e.clientY - this._downAt[1]);
     this._downAt = null;
-    if (moved > CLICK_SLOP_PX) return; // was an orbit/pan drag
+    const touch = e.pointerType === 'touch';
+    if (moved > (touch ? TAP_SLOP_PX : CLICK_SLOP_PX)) return; // was an orbit/pan drag
     if (this.tc.dragging) return;
     if (this.readOnly) return; // shared view: no placing or selecting gates
 
-    if (this.state.mode === 'place' && this.ghost && this.ghost.visible) {
+    if (this.state.mode === 'place' && this.ghost) {
+      // Place where this click landed, not where the ghost last was: a finger
+      // doesn't hover, so on a touch screen nothing has moved the ghost here.
+      this._onPointerMove(e);
+      if (!this.ghost.visible) return; // missed the floor
       this.placeGate(this.placingDef, this.ghost.position.x, this.ghost.position.z);
+      if (touch) this.ghost.visible = false; // no finger there any more
       return; // stay in placement mode for rapid multi-placement
     }
 
@@ -173,7 +183,7 @@ export class Editor {
     x,
     z,
     {
-      height = def.defaultHeight || 0,
+      height = defaultHeight(def),
       rotY = 0,
       dir = 'forward',
       prop = propByDefault(def),
@@ -289,7 +299,8 @@ export class Editor {
   }
 
   // Swap `entry` for a different gate type in the same spot, keeping its
-  // position, rotation, height, direction, prop status and sequence number.
+  // position, rotation, direction, prop status and sequence number — and its
+  // height, unless one is furniture and the other isn't.
   replaceGate(entry, newDef) {
     if (this.readOnly || !newDef) return entry;
     if (newDef.id === entry.typeId && !entry.def.missing) return entry;
@@ -297,8 +308,14 @@ export class Editor {
     if (idx < 0) return entry;
 
     const o = entry.object;
-    const isTable = o.getObjectByName('frame').userData.isTable;
-    const height = isTable ? o.userData.tableHeight || 0 : o.userData.height || 0;
+    // Height means different things for furniture and gates (see isFurniture),
+    // so it only carries over between two of a kind. A stand-in could be
+    // either, so its height is taken as meant for whatever replaces it.
+    let height = this._gateHeight(entry);
+    const sameKind = entry.def.missing
+      ? height > 0 || !isFurniture(newDef)
+      : isFurniture(entry.def) === isFurniture(newDef);
+    if (!sameKind) height = defaultHeight(newDef);
     const x = o.position.x;
     const z = o.position.z;
     const rotY = yawOf(o);
@@ -742,7 +759,7 @@ export class Editor {
     this._batched(() => {
       for (const g of gateList || []) {
         let def = defsById[g.typeId];
-        if (!def || !shapeBuilders[def.shape]) {
+        if (!canDraw(def)) {
           missing.add(g.typeId);
           def = standInDef(g.typeId);
         }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -51,7 +52,8 @@ func LoadGates(dir string) (*GateRegistry, error) {
 	if err != nil {
 		return nil, err
 	}
-	reg := &GateRegistry{dir: dir}
+	// Never nil, so that with no gate types yet the API still sends a list.
+	reg := &GateRegistry{dir: dir, Types: []GateType{}}
 	seen := map[string]string{}
 	for _, p := range paths {
 		data, err := os.ReadFile(p)
@@ -85,6 +87,13 @@ func (g *GateRegistry) HandleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, g.Types)
 }
 
+// gateShapes are the shapes the frontend can draw: the keys of shapeBuilders
+// in web/js/gates.js. A new shape has to be added to both.
+var gateShapes = map[string]bool{
+	"square": true, "hex": true, "circle": true, "cube": true,
+	"pole": true, "table": true, "chair": true, "banner": true,
+}
+
 var validGateID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 func validateGate(gt *GateType) error {
@@ -95,6 +104,8 @@ func validateGate(gt *GateType) error {
 		return fmt.Errorf("name is required")
 	case gt.Shape == "":
 		return fmt.Errorf("shape is required")
+	case !gateShapes[gt.Shape]:
+		return fmt.Errorf("unknown shape %q", gt.Shape)
 	case gt.InnerSize <= 0:
 		return fmt.Errorf("innerSize must be > 0")
 	case gt.TubeWidth <= 0:
@@ -125,12 +136,28 @@ func (g *GateRegistry) HandleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The file can exist without being in the list: skipped at startup because
+	// it is damaged, or holding a type with another id. Either way it is
+	// someone's work, so don't write over it.
+	path := filepath.Join(g.dir, gt.ID+".json")
+	if _, err := os.Lstat(path); err == nil {
+		writeError(w, http.StatusConflict, fmt.Sprintf(
+			"the server already has a file called %s.json that it isn't using, perhaps because it's damaged — pick another name, or ask the admin to look at it", gt.ID))
+		return
+	} else if !errors.Is(err, os.ErrNotExist) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	data, err := json.MarshalIndent(gt, "", "  ")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := writeFileAtomic(filepath.Join(g.dir, gt.ID+".json"), data); err != nil {
+	if err := os.MkdirAll(g.dir, 0o755); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := writeFileAtomic(path, data); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

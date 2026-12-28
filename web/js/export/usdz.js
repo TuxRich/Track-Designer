@@ -10,8 +10,25 @@
 
 import * as THREE from 'three';
 import { USDZExporter } from '../../vendor/USDZExporter.js';
+import { artworkLoaded } from '../gates.js';
 
 const SKIP = new Set(['numberLabel', 'pickFill']);
+
+/**
+ * The material to export in place of `mat`. USDZ only has lit materials, and
+ * the exporter drops a mesh with any other kind — which is what the arrows and
+ * the start line use. A gate that happens to be selected also loses its
+ * highlight here.
+ */
+function exportMaterial(mat) {
+  if (!mat.isMeshStandardMaterial) {
+    return new THREE.MeshStandardMaterial({ color: mat.color, map: mat.map, roughness: 1 });
+  }
+  if (mat.emissive.getHex() === 0) return mat;
+  const plain = mat.clone(); // the live scene shares the original
+  plain.emissive.setHex(0);
+  return plain;
+}
 
 /**
  * Build a clean scene holding just the exportable geometry.
@@ -28,6 +45,7 @@ function buildExportScene(gates, includeArrows) {
   // three.js, so the track stands up correctly as-is.
   const scene = new THREE.Group();
   scene.name = 'Track';
+  const materials = new Map(); // so meshes that shared a material still do
 
   for (const entry of gates) {
     const clone = entry.object.clone(true);
@@ -36,7 +54,15 @@ function buildExportScene(gates, includeArrows) {
     const doomed = [];
     clone.traverse((o) => {
       if (SKIP.has(o.name) || o.isSprite) doomed.push(o);
-      else if (o.name === 'arrow' && !includeArrows) doomed.push(o);
+      else if (o.name === 'arrow') {
+        // The export option decides, not the viewport's ➤ toggle; a prop has
+        // no direction to show either way.
+        if (includeArrows && !entry.prop && !entry.def.missing) o.visible = true;
+        else doomed.push(o);
+      } else if (o.isMesh) {
+        if (!materials.has(o.material)) materials.set(o.material, exportMaterial(o.material));
+        o.material = materials.get(o.material);
+      }
     });
     for (const o of doomed) o.parent?.remove(o);
     scene.add(clone);
@@ -47,7 +73,7 @@ function buildExportScene(gates, includeArrows) {
   scene.updateMatrixWorld(true);
 
   let meshes = 0;
-  scene.traverse((o) => {
+  scene.traverseVisible((o) => {
     if (o.isMesh) meshes++;
   });
   return { scene, meshes };
@@ -66,6 +92,7 @@ function safeName(name) {
  * @returns {Promise<{blob: Blob, filename: string, meshes: number}>}
  */
 export async function exportUSDZ(gates, { name, includeArrows = true } = {}) {
+  await artworkLoaded();
   const { scene, meshes } = buildExportScene(gates, includeArrows);
   if (!meshes) throw new Error('nothing to export');
 

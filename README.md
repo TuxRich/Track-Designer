@@ -324,7 +324,7 @@ Or drop a JSON file in `gates/` yourself and restart the server:
 - `shape` — `square`, `hex`, `circle`, `cube`, `pole`, `table`, `chair`, or
   `banner`. New shape families are added in `web/js/gates.js` (`shapeBuilders`
   registry, one function per shape, plus optional form labels in
-  `shapeFieldMeta`).
+  `shapeFieldMeta`) and allowed in `server/gates.go` (`gateShapes`).
 - A `chair` is a floor prop (seat on legs with a backrest): `innerSize` = seat
   width, `depth` = seat depth, `defaultHeight` = seat height. Like tables, it
   defaults to a prop.

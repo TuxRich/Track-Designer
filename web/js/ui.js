@@ -1,7 +1,14 @@
 import * as THREE from 'three';
-import { makeThumbnail, shapeBuilders, shapeFieldMeta, CUBE_FACES, OPPOSITE_FACE, normalizeCubeDir } from './gates.js';
+import {
+  makeThumbnail, shapeBuilders, shapeFieldMeta, isFurniture, CUBE_FACES, OPPOSITE_FACE, normalizeCubeDir,
+} from './gates.js';
+import { ARENA_MAX } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
+
+// For text going into innerHTML. Gate type ids come from saved tracks, which
+// anyone can write, so they can hold anything — including a script.
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // DOM layer: gate palette, properties panel, dialogs, status bar.
 export class UI {
@@ -330,6 +337,7 @@ export class UI {
   }
 
   openArenaDialog(onApply) {
+    $('arena-error').textContent = '';
     const { w, d, h } = this.sceneMgr.arena;
     $('arena-w').value = w;
     $('arena-d').value = d;
@@ -339,10 +347,14 @@ export class UI {
       const nw = parseFloat($('arena-w').value);
       const nd = parseFloat($('arena-d').value);
       const nh = parseFloat($('arena-h').value);
-      if (nw > 0 && nd > 0 && nh > 0) {
-        onApply(nw, nd, nh);
-        this.closeDialogs();
+      const ok = (v, max) => v >= 1 && v <= max;
+      if (!ok(nw, ARENA_MAX.w) || !ok(nd, ARENA_MAX.d) || !ok(nh, ARENA_MAX.h)) {
+        $('arena-error').textContent =
+          `Sizes are in metres: width and depth from 1 to ${ARENA_MAX.w}, height from 1 to ${ARENA_MAX.h}.`;
+        return;
       }
+      onApply(nw, nd, nh);
+      this.closeDialogs();
     };
   }
 
@@ -458,9 +470,11 @@ export class UI {
         ? 'Name is required.'
         : !(def.innerSize > 0) || !(def.tubeWidth > 0) || !(def.depth > 0)
           ? 'Opening, frame width and frame depth must all be positive numbers.'
-          : def.defaultHeight >= 0
-            ? null
-            : 'Default height must not be negative.';
+          : isFurniture(def) && !(def.defaultHeight > 0)
+            ? 'A table or chair needs a height above zero.'
+            : def.defaultHeight >= 0
+              ? null
+              : 'Default height must not be negative.';
       if (problem) {
         $('gate-error').textContent = problem;
         return;
@@ -541,24 +555,27 @@ export class UI {
 
       $('liftoff-arena').textContent =
         `${r.arena[0]} × ${r.arena[1]} m, ${r.checkpoints} checkpoints`;
-      $('liftoff-warn').textContent = r.unknown.length
-        ? `Unrecognised gate types, guessed as 0.75 m squares: ${r.unknown.join(', ')}`
-        : '';
+      const notes = [];
+      if (!r.checkpoints) notes.push('No race gates — everything is marked as a prop, so the race has no start or finish.');
+      else if (r.checkpoints === 1) notes.push('Only one race gate, so the race has a start but no finish. Add at least one more.');
+      if (r.unknown.length) notes.push(`Unrecognised gate types, guessed as 0.75 m squares: ${r.unknown.join(', ')}`);
+      $('liftoff-warn').textContent = notes.join(' ');
+      $('liftoff-warn').classList.toggle('error', r.checkpoints < 2);
 
       const rows = r.summary.map((s) => {
         if (s.role === 'decoration') {
-          return `<tr><td>${s.typeId}</td><td colspan="2">scenery</td>
+          return `<tr><td>${esc(s.typeId)}</td><td colspan="2">scenery</td>
                   <td>${s.item}</td></tr>`;
         }
         if (s.role === 'obstacle') {
           const t = s.trigger ? `${s.trigger.toFixed(1)} m trigger` : 'scenery';
-          return `<tr><td>${s.typeId}</td><td>${s.want.toFixed(2)} m</td>
+          return `<tr><td>${esc(s.typeId)}</td><td>${s.want.toFixed(2)} m</td>
                   <td>${s.got.toFixed(2)} m</td><td>${t}</td></tr>`;
         }
         // Flag the ones worth arguing with: a substitution, or a poor fit.
         const cls = s.substituted ? 'error' : s.err > 20 ? 'error' : '';
         const note = s.substituted ? ' (shape swapped)' : '';
-        return `<tr class="${cls}"><td>${s.typeId}</td><td>${s.want.toFixed(2)} m</td>
+        return `<tr class="${cls}"><td>${esc(s.typeId)}</td><td>${s.want.toFixed(2)} m</td>
                 <td>${s.got.toFixed(2)} m (${s.err.toFixed(0)}%)</td>
                 <td>${s.item}${note}</td></tr>`;
       }).join('');
@@ -585,7 +602,6 @@ export class UI {
   // how big the track becomes and whether it still fits in the hall.
   openVelocidroneDialog(buildPreview, onDownload) {
     const scaleSel = $('vd-scale');
-    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
     const refresh = () => {
       let r;

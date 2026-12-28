@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFExporter } from '../vendor/GLTFExporter.js';
+import { artworkLoaded } from './gates.js';
 
 // Export the design as a glTF binary (.glb) for VR viewers, Blender, Unity
 // and Unreal.
@@ -156,7 +157,7 @@ export function buildExportScene(sceneMgr, editor, measure, options = {}) {
       ? `prop-${entry.typeId}`
       : `gate${entry.number ?? ''}-${entry.typeId}`;
     clone.visible = true;
-    prune(clone, opts, !entry.prop);
+    prune(clone, opts, !entry.prop && !entry.def.missing);
     // Keep just enough for an importer to tell what a mesh actually is.
     clone.userData = { typeId: entry.typeId, prop: !!entry.prop };
     if (!entry.prop && entry.number) clone.userData.gateNumber = entry.number;
@@ -209,6 +210,7 @@ export function exportStats(sceneMgr, editor, measure, options) {
 
 /** Convert to a .glb Blob. */
 export async function exportGLB(sceneMgr, editor, measure, options) {
+  await artworkLoaded();
   const root = buildExportScene(sceneMgr, editor, measure, options);
   const buffer = await new GLTFExporter().parseAsync(root, {
     binary: true,

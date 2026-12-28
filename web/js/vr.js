@@ -72,8 +72,11 @@ export class VRMode {
     session.addEventListener('end', () => this._teardown(), { once: true });
 
     // Remember the desktop view so exiting puts it back exactly — three.js
-    // will have overwritten the camera transform with head poses by then.
+    // will have overwritten the camera transform with head poses by then, and
+    // its lens with the headset's.
     this.saved = {
+      fov: camera.fov,
+      zoom: camera.zoom,
       position: camera.position.clone(),
       quaternion: camera.quaternion.clone(),
       target: controls.target.clone(),
@@ -124,10 +127,16 @@ export class VRMode {
     if (this.saved) {
       camera.position.copy(this.saved.position);
       camera.quaternion.copy(this.saved.quaternion);
+      camera.fov = this.saved.fov;
+      camera.zoom = this.saved.zoom;
+      camera.updateProjectionMatrix();
       controls.target.copy(this.saved.target);
       controls.enabled = this.saved.controlsEnabled;
       controls.update();
       this.saved = null;
+      // The window may have been resized meanwhile, but three.js refuses to
+      // resize until it has finished ending the session, just after this.
+      setTimeout(() => this.sceneMgr._resize());
     }
     this.onChange(false);
   }

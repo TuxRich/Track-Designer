@@ -6,6 +6,7 @@ import { UI } from './ui.js';
 import { downloadLiftoffZip } from './liftoff/export.js';
 import { convert as convertLiftoff } from './liftoff/convert.js';
 import { VRMode } from './vr.js';
+import { canDraw } from './gates.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,7 +46,9 @@ function hideBootOverlay(errorMessage) {
 
 async function init() {
   try {
-    gateDefs = await api.gates();
+    // A gate file can name a shape this version can't draw; offering it would
+    // only break when picked.
+    gateDefs = (await api.gates()).filter(canDraw);
     defsById = Object.fromEntries(gateDefs.map((d) => [d.id, d]));
     ui.buildPalette(gateDefs);
   } catch (err) {
@@ -63,6 +66,15 @@ async function init() {
 // can still measure and screenshot, but cannot move/add/delete or save gates.
 async function enterViewMode(id) {
   editor.readOnly = true;
+  try {
+    await openSharedTrack(id);
+  } finally {
+    // It didn't open, so this is the ordinary editor: let it be used as one.
+    if (!document.body.classList.contains('view-only')) editor.readOnly = false;
+  }
+}
+
+async function openSharedTrack(id) {
   let t;
   try {
     t = await api.getTrack(id);
@@ -97,8 +109,8 @@ function trackData() {
 }
 
 function loadTrackData(data) {
-  const arena = data?.arena || { w: 10, d: 8, h: 3 };
-  sceneMgr.setArena(arena.w, arena.d, arena.h);
+  const arena = data?.arena || {};
+  sceneMgr.setArena(arena.w, arena.d, arena.h); // fills in and limits the sizes
   sceneMgr.resetCamera();
   const missing = editor.loadFrom(data?.gates, defsById);
   measure.loadFrom(data?.measurements);
@@ -112,6 +124,11 @@ function toastLoaded(msg, missing) {
   const kept = editor.readOnly ? '' : ' and kept when you save';
   ui.toast(`${msg}, but this server is missing gate type ${which}: ${n} gate${n === 1 ? ' is' : 's are'} shown in grey${kept}`, true, 12_000);
 }
+
+// Stands in for the track id until a design is first saved. Liftoff files are
+// named after the id, so two designs sharing one would overwrite each other.
+const newDraftId = () => `draft-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+let draftId = newDraftId();
 
 // ---------- unsaved changes ----------
 
@@ -243,6 +260,7 @@ async function deleteTrack(t) {
   try {
     await api.deleteTrack(t.id, pw);
     if (t.id === currentTrackId) {
+      draftId = currentTrackId; // still the same design to export
       currentTrackId = null;
       savedDoc = null; // what's on screen is now the only copy
     }
@@ -258,6 +276,7 @@ async function deleteTrack(t) {
 
 function newTrack() {
   currentTrackId = null;
+  draftId = newDraftId();
   currentPassword = '';
   currentProtected = false;
   $('track-name').value = '';
@@ -384,7 +403,7 @@ function saveBlob(blob, filename) {
 // document, so unsaved edits are included — you do not have to save first.
 function exportLiftoff() {
   const src = {
-    id: currentTrackId || 'unsaved',
+    id: currentTrackId || draftId,
     name: $('track-name').value.trim() || 'Untitled track',
     data: trackData(),
   };
@@ -392,7 +411,7 @@ function exportLiftoff() {
     scale, ...(poleTrigger === undefined ? {} : { poleTrigger }),
   });
   ui.openLiftoffDialog(
-    (scale, poleTrigger) => convertLiftoff(src, defsById, opts(scale, poleTrigger)),
+    (scale, poleTrigger) => convertLiftoff(src, { ...opts(scale, poleTrigger), defs: defsById }),
     (scale, poleTrigger) => {
       const { filename } = downloadLiftoffZip(src, defsById, opts(scale, poleTrigger));
       ui.toast(`Exported ${filename} — extract it over your Liftoff folder`);
