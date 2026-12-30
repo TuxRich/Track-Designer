@@ -51,7 +51,7 @@
   </label>
   <button id="btn-arena" title="Set the size of the design space">Arena…</button>
   <button id="btn-screenshot" title="Download a PNG of the current view">📷 Screenshot</button>
-  <button id="btn-export" title="Export this track — Liftoff race, Velocidrone track, glTF or USDZ">⬇ Export</button>
+  <button id="btn-export" title="Export this track — Liftoff race, Velocidrone track, fpv-race-pits track, glTF or USDZ">⬇ Export</button>
   <button id="btn-vr" class="toggle hidden" title="Walk the track in a VR headset">🥽 VR</button>
   <button id="btn-help" title="Keyboard shortcuts and help">?</button>
 </header>
@@ -221,7 +221,7 @@
       <tr><td>🔒 Passwords</td><td>Save As can set a password. Protected tracks (🔒 in the Load list) can be loaded by anyone, but editing or deleting one needs its password. Use Save As to keep your own copy instead.</td></tr>
       <tr><td>🔗 Share</td><td>Copy a view-only link (recipients can measure but not change gates)</td></tr>
       <tr><td>🥽 VR</td><td>Walk the track in a headset at 1:1 scale (appears only when a headset is available). Left stick to move, right stick to snap-turn, and the headset's own menu to leave. Gate editing is locked while you are in VR.</td></tr>
-      <tr><td>⬇ Export</td><td>Liftoff race (zip), <code>.glb</code> model for Blender/Unity/Unreal/VR viewers, or <code>.usdz</code> for Quick Look AR on iPhone, iPad and Mac. The 3D formats are real metres, no scaling.</td></tr>
+      <tr><td>⬇ Export</td><td>Liftoff race (zip), Velocidrone <code>.trk</code>, fpv-race-pits <code>.json</code>, <code>.glb</code> model for Blender/Unity/Unreal/VR viewers, or <code>.usdz</code> for Quick Look AR on iPhone, iPad and Mac. The 3D formats are real metres, no scaling.</td></tr>
     </table>
     <p class="hint">Measurement clicks on a gate snap to its spot on the floor — the distance you'd tape out when building the track. Shift-click a gate to measure from its opening centre instead. Coordinates are metres from the arena corner.</p>
     <div class="dialog-actions">
@@ -244,6 +244,13 @@
         <span class="export-text">
           <strong>Velocidrone track</strong>
           <small>A .trk track set in Velocidrone's Sports Hall, at real size or scaled up.</small>
+        </span>
+      </button>
+      <button id="export-frp" class="export-option">
+        <span class="export-icon">🏁</span>
+        <span class="export-text">
+          <strong>fpv-race-pits (.json)</strong>
+          <small>An open-track file for the fpv-race-pits simulator, at real size.</small>
         </span>
       </button>
       <button id="export-glb" class="export-option">
@@ -331,6 +338,24 @@
     <div class="dialog-actions">
       <button id="vd-cancel">Cancel</button>
       <button id="vd-download" class="primary">Download .trk</button>
+    </div>
+  </div>
+
+  <div id="dlg-frp" class="dialog hidden">
+    <h2>Export to fpv-race-pits</h2>
+    <div class="prop-grid">
+      <label>Set in</label><output id="frp-venue"></output>
+      <label>Track</label><output id="frp-track"></output>
+    </div>
+    <p class="hint" id="frp-warn"></p>
+    <div id="frp-summary"></div>
+    <p class="hint">In the <a href="https://fpv-race-pits.com/simulator" target="_blank" rel="noopener">fpv-race-pits
+      simulator</a>, choose <strong>Import a track</strong> and pick the <code>.json</code> file, or drag the file on
+      to the simulator's window. The track is at real size: gates, hoops and cubes keep their openings, poles stay
+      on the course, banners are flown over, and a cube flown through more than once is built once.</p>
+    <div class="dialog-actions">
+      <button id="frp-cancel">Cancel</button>
+      <button id="frp-download" class="primary">Download .json</button>
     </div>
   </div>
 

@@ -401,6 +401,11 @@ button.toggle.active { background: var(--accent-2); border-color: var(--accent-2
 .liftoff-table tr.error td { color: var(--danger); }
 #liftoff-arena { color: var(--text-dim); align-self: center; }
 
+/* fpv-race-pits export: the same table, and a link to the simulator. */
+#dlg-frp { max-width: 620px; }
+#frp-summary { margin-top: 10px; max-height: 34vh; overflow-y: auto; }
+#dlg-frp a { color: var(--accent-2); }
+
 #track-list { display: flex; flex-direction: column; gap: 6px; min-width: 360px; }
 .track-row {
   display: flex;
