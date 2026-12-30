@@ -255,6 +255,7 @@ export class UI {
     $('password-cancel').addEventListener('click', () => this.closeDialogs());
     $('liftoff-cancel').addEventListener('click', () => this.closeDialogs());
     $('vd-cancel').addEventListener('click', () => this.closeDialogs());
+    $('frp-cancel').addEventListener('click', () => this.closeDialogs());
     $('export-cancel').addEventListener('click', () => this.closeDialogs());
     $('usdz-cancel').addEventListener('click', () => this.closeDialogs());
     $('glb-cancel').addEventListener('click', () => this.closeDialogs());
@@ -502,9 +503,10 @@ export class UI {
    * @param {function} onDownload   (scale, poleTrigger) => void
    */
   // Format picker shown by the Export button; each choice opens its own dialog.
-  openExportDialog({ onLiftoff, onVelocidrone, onGLB, onUSDZ }) {
+  openExportDialog({ onLiftoff, onVelocidrone, onFpvRacePits, onGLB, onUSDZ }) {
     $('export-liftoff').onclick = () => onLiftoff();
     $('export-velocidrone').onclick = () => onVelocidrone();
+    $('export-frp').onclick = () => onFpvRacePits();
     $('export-glb').onclick = () => onGLB();
     $('export-usdz').onclick = () => onUSDZ();
     this.openDialog('dlg-export');
@@ -650,6 +652,55 @@ export class UI {
       this.closeDialogs();
     };
     this.openDialog('dlg-velocidrone');
+  }
+
+  // `buildPreview()` converts without downloading, so the dialog can say
+  // where the track is set and what each gate type becomes.
+  openFpvRacePitsDialog(buildPreview, onDownload) {
+    let r;
+    try {
+      r = buildPreview();
+    } catch (err) {
+      $('frp-warn').textContent = `Could not convert: ${err.message}`;
+      $('frp-warn').classList.add('error');
+      $('frp-summary').innerHTML = '';
+      $('frp-venue').textContent = '';
+      $('frp-track').textContent = '';
+      $('frp-download').onclick = null;
+      this.openDialog('dlg-frp');
+      return;
+    }
+    const { venue } = r;
+    $('frp-venue').textContent = `${venue.name}, ${venue.widthM} × ${venue.lengthM} m`;
+    $('frp-track').textContent = `${r.gates} ${r.gates === 1 ? 'pass' : 'passes'} a lap, ${r.objects} objects`;
+
+    const notes = [];
+    if (!r.gates) notes.push('No race gates — everything is marked as a prop, so the track has no lap.');
+    if (r.unknown.length) notes.push(`Skipped unrecognised gate types: ${r.unknown.join(', ')}`);
+    $('frp-warn').textContent = notes.join(' ');
+    $('frp-warn').classList.toggle('error', !r.gates);
+
+    // One row per gate type, as in the other export dialogs.
+    const rows = new Map();
+    for (const s of r.summary) {
+      const key = `${s.typeId}|${s.role}|${s.note}`;
+      const row = rows.get(key) || { ...s, count: 0 };
+      row.count++;
+      rows.set(key, row);
+    }
+    const body = [...rows.values()].map((s) =>
+      `<tr><td>${esc(s.typeId)}${s.count > 1 ? ` ×${s.count}` : ''}</td><td>${esc(s.role)}</td>
+       <td>${esc(s.as)}${s.note ? ` <small>(${esc(s.note)})</small>` : ''}</td>
+       <td>${s.size.toFixed(2)} m</td></tr>`).join('');
+    $('frp-summary').innerHTML =
+      `<table class="liftoff-table"><thead><tr><th>Designer</th><th>As</th>
+       <th>fpv-race-pits</th><th>Size</th></tr></thead><tbody>${body}</tbody></table>`;
+
+    $('frp-download').onclick = () => {
+      onDownload();
+      this.closeDialogs();
+    };
+    this.openDialog('dlg-frp');
   }
 
   // Dialog for the .glb export. `getStats` previews the model for a set of

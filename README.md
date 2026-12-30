@@ -125,11 +125,14 @@ Only the `gates/` folder (and a writable tracks directory) needs to ship with it
   id to link to.
 - **📷 Screenshot** — downloads a PNG of the current view.
 - **🥽 VR** — walk the track at 1:1 scale in a headset. See below.
-- **⬇ Export** — offers four formats:
+- **⬇ Export** — offers five formats:
   - **Liftoff race** — a playable [Liftoff](https://store.steampowered.com/app/410340/)
     race, as a zip. See below.
   - **Velocidrone track** — a `.trk` track set in Velocidrone's Sports Hall,
     at real size or scaled up. See below.
+  - **fpv-race-pits (.json)** — an open-track file for the
+    [fpv-race-pits simulator](https://fpv-race-pits.com/simulator), at real
+    size. See below.
   - **3D model (glTF / .glb)** — the scene as a single self-contained `.glb`
     for Blender, Unity, Unreal and VR viewers, at true scale. Floor, grid,
     arrows, measurements and text panels are each optional. See below.
@@ -139,7 +142,7 @@ Only the `gates/` folder (and a writable tracks directory) needs to ship with it
     numbers are not, as they are camera-facing labels with no 3D equivalent.
 
 Each runs on the in-memory design, so unsaved edits are included — you do not
-have to save first. The 3D and Velocidrone exporters are loaded on demand, so
+have to save first. The 3D, Velocidrone and fpv-race-pits exporters are loaded on demand, so
 none of them costs anything on page load.
 
 ## VR
@@ -299,6 +302,33 @@ prefab's root rotation is folded back in. Prefab sizes and the hall's bounds
 were measured from Velocidrone 1.16's game files. Web Crypto has no ECB mode,
 hence the small AES in `web/js/export/aes128.js`.
 
+## Export to fpv-race-pits
+
+**⬇ Export → fpv-race-pits (.json)** downloads the track as an open-track
+`.json` file. In the [fpv-race-pits simulator](https://fpv-race-pits.com/simulator)
+choose **Import a track** and pick the file, or drag it on to the simulator's
+window.
+
+- **Scale** — none. The file is in metres at real size, so a 0.5 m whoop gate
+  is a 0.5 m gate.
+- **Placement** — a whoop-sized design that fits is set in one of the
+  simulator's indoor rooms; anything bigger goes on its open field at the
+  arena's size. The arena's middle is the field's middle.
+- **Gates** keep their openings: square gates stay square, hoops and hex gates
+  become hoops. A reversed gate is flown the other way.
+- **Cube gates** stay one cube, and each pass names the face it goes in by and
+  the face it comes out by, so `top>left` is still one pass. A cube flown
+  through more than once is built once, with a pass for each.
+- **Poles** stay on the course as poles, **banners** are solid panels flown over (the artwork
+  isn't carried over), and **tables and chairs** are props; one that is on the
+  course gets a timing window underneath.
+- Launch pads are put on the way in to the first gate.
+
+`web/js/export/fpvracepits.js` holds the conversion and describes the format:
+axes are east, north and up from the middle of the field, headings are compass
+bearings, and the course is a list of the objects flown, in order. Gate types
+you add with **＋ New gate type** export with no code changes, by their shape.
+
 ## Adding a gate type
 
 The easy way: click **＋ New gate type** under the palette. The form (with a
@@ -361,7 +391,7 @@ server/tracks.go   track CRUD, JSON files in data/tracks/
 gates/             gate type definitions (edit these!)
 web/               frontend (vanilla JS modules + vendored Three.js)
 web/js/liftoff/    Liftoff exporter (self-contained, no dependencies)
-web/js/export/     USDZ and Velocidrone (.trk) exporters
+web/js/export/     USDZ, Velocidrone (.trk) and fpv-race-pits (.json) exporters
 web/js/export3d.js glTF/.glb exporter
 web/js/vr.js       WebXR session, camera rig and locomotion
 ```

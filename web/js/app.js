@@ -437,6 +437,24 @@ async function exportVelocidrone() {
   );
 }
 
+// Export the design as an open-track .json for the fpv-race-pits simulator,
+// at real size. It works on the in-memory document too, unsaved edits included.
+async function exportFpvRacePits() {
+  const { buildOpenTrack } = await import('./export/fpvracepits.js');
+  const src = {
+    name: $('track-name').value.trim() || 'Untitled track',
+    data: trackData(),
+  };
+  ui.openFpvRacePitsDialog(
+    () => buildOpenTrack(src, defsById),
+    () => {
+      const { text, filename } = buildOpenTrack(src, defsById);
+      saveBlob(new Blob([text], { type: 'application/json' }), filename);
+      ui.toast(`Exported ${filename} — in fpv-race-pits, choose Import a track`);
+    },
+  );
+}
+
 // Export the placed gates as a USDZ model for Quick Look / AR. The exporter is
 // loaded on demand so its ~100 KB never lands on the normal page load.
 function exportUSDZModel() {
@@ -475,6 +493,7 @@ $('btn-export').addEventListener('click', () => {
   ui.openExportDialog({
     onLiftoff: exportLiftoff,
     onVelocidrone: exportVelocidrone,
+    onFpvRacePits: exportFpvRacePits,
     onGLB: exportGLBModel,
     onUSDZ: exportUSDZModel,
   });
